@@ -1,8 +1,14 @@
-import middleware from "next-auth/middleware"
-import type { NextRequest } from "next/server"
+import { withAuth, type NextRequestWithAuth } from "next-auth/middleware"
+import type { NextFetchEvent } from "next/server"
 
-export default function proxy(req: NextRequest, ev: any) {
-  return (middleware as any)(req, ev)
+const authMiddleware = withAuth({
+  pages: {
+    signIn: "/login",
+  },
+})
+
+export default function proxy(req: NextRequestWithAuth, ev: NextFetchEvent) {
+  return authMiddleware(req, ev)
 }
 
 export const config = {

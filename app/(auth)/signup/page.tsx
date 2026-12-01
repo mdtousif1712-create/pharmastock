@@ -29,26 +29,35 @@ export default function SignupPage() {
       return
     }
 
-    const email = formData.get('email') as string
-    const password = formData.get('password') as string
+    const email = String(formData.get('email') ?? '').trim().toLowerCase()
+    const password = String(formData.get('password') ?? '')
 
-    const result = await signup(formData)
+    try {
+      const result = await signup(formData)
 
-    if (result?.error) {
-      setError(result.error)
-      setIsLoading(false)
-    } else {
+      if (result?.error) {
+        setError(result.error)
+        return
+      }
+
       // Auto login after signup
       const signInResult = await signIn('credentials', {
         redirect: false,
         email,
         password,
       })
-      if (!signInResult?.error) {
-        router.push('/dashboard')
-      } else {
-        router.push('/login')
+
+      if (signInResult?.error) {
+        setError('Account created, but automatic login failed. Please try logging in.')
+        return
       }
+
+      router.push('/dashboard')
+      router.refresh()
+    } catch {
+      setError('Unable to create account right now. Please check your connection and try again.')
+    } finally {
+      setIsLoading(false)
     }
   }
 

@@ -17,9 +17,16 @@ export const authOptions: NextAuthOptions = {
           throw new Error("Invalid credentials")
         }
 
-        await connectToDatabase()
+        const email = credentials.email.trim().toLowerCase()
 
-        const user = await User.findOne({ email: credentials.email })
+        try {
+          await connectToDatabase()
+        } catch (error) {
+          console.error("Login database connection error:", error)
+          throw new Error("Unable to connect to the database. Please try again later.")
+        }
+
+        const user = await User.findOne({ email })
         if (!user) {
           throw new Error("Invalid credentials")
         }

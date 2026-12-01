@@ -20,20 +20,31 @@ export default function LoginPage() {
     setError(null)
 
     const formData = new FormData(event.currentTarget)
-    const email = formData.get('email') as string
-    const password = formData.get('password') as string
+    const email = String(formData.get('email') ?? '').trim().toLowerCase()
+    const password = String(formData.get('password') ?? '')
 
-    const result = await signIn('credentials', {
-      redirect: false,
-      email,
-      password,
-    })
+    try {
+      const result = await signIn('credentials', {
+        redirect: false,
+        email,
+        password,
+      })
 
-    if (result?.error) {
-      setError(result.error)
-      setIsLoading(false)
-    } else {
+      if (result?.error) {
+        setError(
+          result.error === 'CredentialsSignin'
+            ? 'Invalid email or password.'
+            : result.error
+        )
+        return
+      }
+
       router.push('/dashboard')
+      router.refresh()
+    } catch {
+      setError('Unable to login right now. Please check your connection and try again.')
+    } finally {
+      setIsLoading(false)
     }
   }
 
