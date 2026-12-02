@@ -1,35 +1,43 @@
-import { getServerSession } from 'next-auth'
-import { authOptions } from '@/lib/auth'
-import connectToDatabase from '@/lib/db'
-import { User, Organization } from '@/lib/models'
+import { createClient } from '@/utils/supabase/server'
 
 export async function getUserProfileAndOrg() {
-  const session = await getServerSession(authOptions)
+  const supabase = await createClient()
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
 
-  if (!session?.user?.email) {
-    return { profile: null, organization: null, user: null }
-  }
-
-  await connectToDatabase()
-
-  const user = await User.findOne({ email: session.user.email }).lean()
   if (!user) {
     return { profile: null, organization: null, user: null }
   }
 
-  const organization = await Organization.findOne({ ownerId: user._id }).lean()
+  const [{ data: profile }, { data: organization }] = await Promise.all([
+    supabase
+      .from('profiles')
+      .select('id, full_name, email')
+      .eq('id', user.id)
+      .maybeSingle(),
+    supabase
+      .from('organizations')
+      .select('id, name, owner_id')
+      .eq('owner_id', user.id)
+      .maybeSingle(),
+  ])
 
   return {
-    user: { id: user._id.toString(), email: user.email },
-    profile: {
-      id: user._id.toString(),
-      full_name: user.fullName,
-      email: user.email,
-    },
-    organization: organization ? {
-      id: organization._id.toString(),
-      name: organization.name,
-      owner_id: organization.ownerId.toString(),
-    } : null,
+    user: { id: user.id, email: user.email ?? '' },
+    profile: profile
+      ? {
+          id: profile.id,
+          full_name: profile.full_name,
+          email: profile.email,
+        }
+      : null,
+    organization: organization
+      ? {
+          id: organization.id,
+          name: organization.name,
+          owner_id: organization.owner_id,
+        }
+      : null,
   }
 }

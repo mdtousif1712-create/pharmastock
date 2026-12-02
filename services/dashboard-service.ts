@@ -1,7 +1,6 @@
-import connectToDatabase from '@/lib/db'
+import { createClient } from '@/utils/supabase/server'
 import { getUserProfileAndOrg } from './user-service'
-import { getAlerts } from './alert-service'
-import { Medicine as MedicineModel } from '@/lib/models'
+import { getMedicineStatus, mapMedicineRow } from './medicine-service'
 
 export interface DashboardStats {
   totalMedicines: number
@@ -12,32 +11,39 @@ export interface DashboardStats {
 
 export async function getDashboardStats(): Promise<DashboardStats> {
   const { organization } = await getUserProfileAndOrg()
-  if (!organization) return { totalMedicines: 0, lowStockCount: 0, expiringSoonCount: 0, stockValue: 0 }
+  if (!organization) {
+    return { totalMedicines: 0, lowStockCount: 0, expiringSoonCount: 0, stockValue: 0 }
+  }
 
-  await connectToDatabase()
+  const supabase = await createClient()
+  const { data, error } = await supabase
+    .from('medicines')
+    .select(
+      'id, organization_id, name, generic_name, category, batch_number, expiry_date, quantity, purchase_price, selling_price, minimum_stock'
+    )
+    .eq('organization_id', organization.id)
 
-  const medicines = await MedicineModel.find({ organizationId: organization.id }).lean()
-  
-  const alerts = await getAlerts()
+  if (error || !data) {
+    return { totalMedicines: 0, lowStockCount: 0, expiringSoonCount: 0, stockValue: 0 }
+  }
 
   let stockValue = 0
   let lowStockCount = 0
   let expiringSoonCount = 0
 
-  alerts.forEach(alert => {
-    if (alert.status === 'Low Stock' || alert.status === 'Out of Stock') {
+  for (const row of data) {
+    const med = mapMedicineRow(row)
+    stockValue += med.quantity * med.purchase_price
+    const status = getMedicineStatus(med)
+    if (status === 'Low Stock' || status === 'Out of Stock') {
       lowStockCount++
-    } else if (alert.status === 'Expiring Soon' || alert.status === 'Expired') {
+    } else if (status === 'Expiring Soon' || status === 'Expired') {
       expiringSoonCount++
     }
-  })
-
-  medicines.forEach((med: any) => {
-    stockValue += med.quantity * med.purchase_price
-  })
+  }
 
   return {
-    totalMedicines: medicines.length,
+    totalMedicines: data.length,
     lowStockCount,
     expiringSoonCount,
     stockValue,

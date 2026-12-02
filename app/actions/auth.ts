@@ -1,15 +1,20 @@
 'use server'
 
-import connectToDatabase from '@/lib/db'
-import { User, Organization } from '@/lib/models'
-import bcrypt from 'bcryptjs'
+import { redirect } from 'next/navigation'
+import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
+import { createClient } from '@/utils/supabase/server'
 
 const signupSchema = z.object({
   fullName: z.string().trim().min(2, 'Full name is required.'),
   email: z.string().trim().toLowerCase().email('Invalid email address.'),
   password: z.string().min(6, 'Password must be at least 6 characters.'),
   clinicName: z.string().trim().min(2, 'Clinic / Pharmacy Name is required.'),
+})
+
+const loginSchema = z.object({
+  email: z.string().trim().toLowerCase().email('Invalid email address.'),
+  password: z.string().min(1, 'Password is required.'),
 })
 
 export async function signup(formData: FormData) {
@@ -28,42 +33,144 @@ export async function signup(formData: FormData) {
   const { fullName, email, password, clinicName } = parsed.data
 
   try {
-    await connectToDatabase()
-  } catch (error) {
-    console.error('Signup database connection error:', error)
-    return { error: 'Unable to connect to the database. Please check your database configuration.' }
-  }
+    const supabase = await createClient()
 
-  try {
-    const existingUser = await User.findOne({ email })
-    if (existingUser) {
-      return { error: 'An account with this email already exists.' }
-    }
-
-    const hashedPassword = await bcrypt.hash(password, 10)
-
-    const user = await User.create({
-      fullName,
+    const { data, error } = await supabase.auth.signUp({
       email,
-      password: hashedPassword,
+      password,
+      options: {
+        data: {
+          full_name: fullName,
+          clinic_name: clinicName,
+        },
+      },
     })
 
-    try {
-      await Organization.create({
-        name: clinicName,
-        ownerId: user._id,
-      })
-    } catch (orgError) {
-      await User.findByIdAndDelete(user._id).catch(() => {})
-      throw orgError
+    if (error) {
+      return { error: error.message }
     }
 
-    return { success: true }
-  } catch (error: any) {
-    if (error?.code === 11000) {
+    if (!data.user) {
+      return { error: 'Unable to create account. Please try again.' }
+    }
+
+    // Supabase returns empty identities when an account with this email already exists and confirmation is enabled.
+    if (Array.isArray(data.user.identities) && data.user.identities.length === 0) {
       return { error: 'An account with this email already exists.' }
     }
+
+    // When a session is active immediately (email confirmation disabled), ensure profile & org exist.
+    if (data.session) {
+      const { error: profileErr } = await supabase.from('profiles').upsert(
+        { id: data.user.id, email, full_name: fullName },
+        { onConflict: 'id', ignoreDuplicates: true }
+      )
+      if (profileErr) {
+        console.error('Signup profile upsert error:', profileErr)
+        return { error: 'Account created, but failed to initialize user profile. Check database schema.' }
+      }
+
+      const { data: existingOrg } = await supabase
+        .from('organizations')
+        .select('id')
+        .eq('owner_id', data.user.id)
+        .maybeSingle()
+
+      if (!existingOrg) {
+        const { error: orgErr } = await supabase.from('organizations').insert({
+          name: clinicName,
+          owner_id: data.user.id,
+        })
+        if (orgErr) {
+          console.error('Signup organization insert error:', orgErr)
+          return { error: 'Account created, but failed to create clinic organization.' }
+        }
+      }
+
+      revalidatePath('/dashboard', 'layout')
+      return { success: true, requiresEmailConfirmation: false }
+    }
+
+    return { success: true, requiresEmailConfirmation: true }
+  } catch (error: unknown) {
     console.error('Signup error:', error)
-    return { error: 'An error occurred during signup.' }
+    const message = error instanceof Error ? error.message : ''
+    return {
+      error: message.includes('Missing NEXT_PUBLIC_SUPABASE')
+        ? message
+        : 'Unable to connect to Supabase. Please check your configuration.',
+    }
   }
+}
+
+export async function login(formData: FormData) {
+  const rawInput = {
+    email: String(formData.get('email') ?? ''),
+    password: String(formData.get('password') ?? ''),
+  }
+
+  const parsed = loginSchema.safeParse(rawInput)
+  if (!parsed.success) {
+    return { error: parsed.error.errors[0].message }
+  }
+
+  const { email, password } = parsed.data
+
+  try {
+    const supabase = await createClient()
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    })
+
+    if (error) {
+      return { error: error.message }
+    }
+
+    // Ensure profile and organization exist if user signed up before DB trigger or via email link
+    if (data.user) {
+      const fullName =
+        (data.user.user_metadata?.full_name as string | undefined)?.trim() ||
+        email.split('@')[0]
+      const clinicName =
+        (data.user.user_metadata?.clinic_name as string | undefined)?.trim() ||
+        'My Pharmacy'
+
+      await supabase.from('profiles').upsert(
+        { id: data.user.id, email, full_name: fullName },
+        { onConflict: 'id', ignoreDuplicates: true }
+      )
+
+      const { data: existingOrg } = await supabase
+        .from('organizations')
+        .select('id')
+        .eq('owner_id', data.user.id)
+        .maybeSingle()
+
+      if (!existingOrg) {
+        await supabase.from('organizations').insert({
+          name: clinicName,
+          owner_id: data.user.id,
+        })
+      }
+    }
+
+    revalidatePath('/dashboard', 'layout')
+    return { success: true }
+  } catch (error: unknown) {
+    console.error('Login error:', error)
+    const message = error instanceof Error ? error.message : ''
+    return {
+      error: message.includes('Missing NEXT_PUBLIC_SUPABASE')
+        ? message
+        : 'Unable to login right now. Please try again.',
+    }
+  }
+}
+
+export async function logout() {
+  const supabase = await createClient()
+  await supabase.auth.signOut()
+  revalidatePath('/dashboard', 'layout')
+  redirect('/login')
 }

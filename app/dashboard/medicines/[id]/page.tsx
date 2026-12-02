@@ -1,4 +1,4 @@
-import { getMedicine, getMedicineStatus } from '@/services/medicine-service'
+import { getMedicine, getMedicineStatus, getMedicineStockHistory } from '@/services/medicine-service'
 import { notFound } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -6,8 +6,6 @@ import { format } from 'date-fns'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { ArrowLeft, Plus, Minus } from 'lucide-react'
 import Link from 'next/link'
-import connectToDatabase from '@/lib/db'
-import { StockMovement, User } from '@/lib/models'
 
 export default async function MedicineDetailsPage({
   params,
@@ -21,22 +19,7 @@ export default async function MedicineDetailsPage({
     notFound()
   }
 
-  // Fetch stock history
-  await connectToDatabase()
-  const stockHistoryRaw = await StockMovement.find({ medicineId: id })
-    .populate({ path: 'created_by', select: 'fullName', model: User })
-    .sort({ createdAt: -1 })
-    .limit(50)
-    .lean()
-
-  const stockHistory = stockHistoryRaw.map((m: any) => ({
-    id: m._id.toString(),
-    type: m.type,
-    quantity: m.quantity,
-    reason: m.reason,
-    created_at: m.createdAt.toISOString(),
-    created_by_profile: m.created_by ? { full_name: m.created_by.fullName } : null
-  }))
+  const stockHistory = await getMedicineStockHistory(id)
 
   return (
     <div className="space-y-6">
@@ -135,7 +118,7 @@ export default async function MedicineDetailsPage({
                   </div>
                   <div className="text-right text-sm text-muted-foreground">
                     <p>{format(new Date(movement.created_at), 'dd/MM/yyyy HH:mm')}</p>
-                    <p>by {(movement.created_by_profile as any)?.full_name || 'User'}</p>
+                    <p>by {movement.created_by_profile?.full_name || 'User'}</p>
                   </div>
                 </div>
               ))}

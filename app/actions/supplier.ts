@@ -1,13 +1,12 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import connectToDatabase from '@/lib/db'
-import { Supplier } from '@/lib/models'
-import { getUserProfileAndOrg } from '@/services/user-service'
 import { z } from 'zod'
+import { createClient } from '@/utils/supabase/server'
+import { getUserProfileAndOrg } from '@/services/user-service'
 
 const supplierSchema = z.object({
-  name: z.string().min(1, 'Supplier name is required'),
+  name: z.string().trim().min(1, 'Supplier name is required'),
   phone: z.string().optional(),
   email: z.string().email('Invalid email address').optional().or(z.literal('')),
   address: z.string().optional(),
@@ -15,7 +14,7 @@ const supplierSchema = z.object({
 
 export async function addSupplier(formData: FormData) {
   const { user, organization } = await getUserProfileAndOrg()
-  
+
   if (!user || !organization) {
     return { error: 'Not authenticated' }
   }
@@ -27,20 +26,24 @@ export async function addSupplier(formData: FormData) {
     return { error: parsed.error.errors[0].message }
   }
 
-  await connectToDatabase()
-
   try {
-    await Supplier.create({
-      organizationId: organization.id,
+    const supabase = await createClient()
+    const { error } = await supabase.from('suppliers').insert({
+      organization_id: organization.id,
       name: parsed.data.name,
-      phone: parsed.data.phone || null,
-      email: parsed.data.email || null,
-      address: parsed.data.address || null,
+      phone: parsed.data.phone?.trim() || null,
+      email: parsed.data.email?.trim() || null,
+      address: parsed.data.address?.trim() || null,
     })
 
-    revalidatePath('/suppliers')
+    if (error) {
+      console.error('Error adding supplier:', error)
+      return { error: 'Failed to add supplier.' }
+    }
+
+    revalidatePath('/dashboard/suppliers')
     return { success: true }
-  } catch (err: any) {
+  } catch (err) {
     console.error('Error adding supplier:', err)
     return { error: 'Failed to add supplier.' }
   }

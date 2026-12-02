@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
-import { signIn } from 'next-auth/react'
+import { login } from '@/app/actions/auth'
 
 export default function LoginPage() {
   const [error, setError] = useState<string | null>(null)
@@ -20,22 +20,12 @@ export default function LoginPage() {
     setError(null)
 
     const formData = new FormData(event.currentTarget)
-    const email = String(formData.get('email') ?? '').trim().toLowerCase()
-    const password = String(formData.get('password') ?? '')
 
     try {
-      const result = await signIn('credentials', {
-        redirect: false,
-        email,
-        password,
-      })
+      const result = await login(formData)
 
       if (result?.error) {
-        setError(
-          result.error === 'CredentialsSignin'
-            ? 'Invalid email or password.'
-            : result.error
-        )
+        setError(result.error)
         return
       }
 

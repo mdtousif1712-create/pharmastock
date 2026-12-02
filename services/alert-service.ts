@@ -1,7 +1,6 @@
-import connectToDatabase from '@/lib/db'
-import { Medicine as MedicineModel } from '@/lib/models'
+import { createClient } from '@/utils/supabase/server'
 import { getUserProfileAndOrg } from './user-service'
-import { Medicine, getMedicineStatus, MedicineStatus } from './medicine-service'
+import { Medicine, MedicineStatus, getMedicineStatus, mapMedicineRow } from './medicine-service'
 
 export interface Alert {
   medicine: Medicine
@@ -12,40 +11,32 @@ export async function getAlerts(): Promise<Alert[]> {
   const { organization } = await getUserProfileAndOrg()
   if (!organization) return []
 
-  await connectToDatabase()
+  const supabase = await createClient()
+  const { data, error } = await supabase
+    .from('medicines')
+    .select(
+      'id, organization_id, name, generic_name, category, batch_number, expiry_date, quantity, purchase_price, selling_price, minimum_stock'
+    )
+    .eq('organization_id', organization.id)
 
-  const medicines = await MedicineModel.find({ organizationId: organization.id }).lean()
-  
+  if (error || !data) return []
+
   const alerts: Alert[] = []
-  
-  for (const m of medicines) {
-    const med: Medicine = {
-      id: m._id.toString(),
-      organization_id: m.organizationId.toString(),
-      name: m.name,
-      generic_name: m.generic_name || null,
-      category: m.category || null,
-      batch_number: m.batch_number,
-      expiry_date: m.expiry_date.toISOString(),
-      quantity: m.quantity,
-      purchase_price: m.purchase_price,
-      selling_price: m.selling_price,
-      minimum_stock: m.minimum_stock,
-    }
 
+  for (const row of data) {
+    const med = mapMedicineRow(row)
     const status = getMedicineStatus(med)
     if (status !== 'Good') {
       alerts.push({ medicine: med, status })
     }
   }
 
-  // Sort: Expired -> Out of Stock -> Expiring Soon -> Low Stock
   const priorityMap: Record<MedicineStatus, number> = {
-    'Good': 5,
+    Good: 5,
     'Low Stock': 4,
     'Expiring Soon': 3,
     'Out of Stock': 2,
-    'Expired': 1
+    Expired: 1,
   }
 
   alerts.sort((a, b) => priorityMap[a.status] - priorityMap[b.status])

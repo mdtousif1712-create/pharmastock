@@ -8,10 +8,10 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { signup } from '@/app/actions/auth'
-import { signIn } from 'next-auth/react'
 
 export default function SignupPage() {
   const [error, setError] = useState<string | null>(null)
+  const [successMessage, setSuccessMessage] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const router = useRouter()
 
@@ -19,18 +19,15 @@ export default function SignupPage() {
     event.preventDefault()
     setIsLoading(true)
     setError(null)
+    setSuccessMessage(null)
 
     const formData = new FormData(event.currentTarget)
-    
-    // Check password match
+
     if (formData.get('password') !== formData.get('confirmPassword')) {
       setError('Passwords do not match')
       setIsLoading(false)
       return
     }
-
-    const email = String(formData.get('email') ?? '').trim().toLowerCase()
-    const password = String(formData.get('password') ?? '')
 
     try {
       const result = await signup(formData)
@@ -40,15 +37,10 @@ export default function SignupPage() {
         return
       }
 
-      // Auto login after signup
-      const signInResult = await signIn('credentials', {
-        redirect: false,
-        email,
-        password,
-      })
-
-      if (signInResult?.error) {
-        setError('Account created, but automatic login failed. Please try logging in.')
+      if (result?.requiresEmailConfirmation) {
+        setSuccessMessage(
+          'Account created! Please check your email and click the confirmation link before logging in.'
+        )
         return
       }
 
@@ -73,12 +65,17 @@ export default function SignupPage() {
         <form onSubmit={handleSubmit}>
           <CardContent className="space-y-4">
             {error && <div className="text-sm font-medium text-destructive">{error}</div>}
-            
+            {successMessage && (
+              <div className="rounded-md bg-emerald-50 border border-emerald-200 p-3 text-sm font-medium text-emerald-700">
+                {successMessage}
+              </div>
+            )}
+
             <div className="space-y-2">
               <Label htmlFor="fullName">Full Name</Label>
               <Input id="fullName" name="fullName" placeholder="John Doe" required />
             </div>
-            
+
             <div className="space-y-2">
               <Label htmlFor="email">Email</Label>
               <Input id="email" name="email" type="email" placeholder="m@example.com" required />

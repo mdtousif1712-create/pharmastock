@@ -1,16 +1,12 @@
-import { withAuth, type NextRequestWithAuth } from "next-auth/middleware"
-import type { NextFetchEvent } from "next/server"
+import type { NextRequest } from 'next/server'
+import { updateSession } from '@/utils/supabase/middleware'
 
-const authMiddleware = withAuth({
-  pages: {
-    signIn: "/login",
-  },
-})
-
-export default function proxy(req: NextRequestWithAuth, ev: NextFetchEvent) {
-  return authMiddleware(req, ev)
+export default async function proxy(req: NextRequest) {
+  return updateSession(req)
 }
 
 export const config = {
-  matcher: ["/dashboard/:path*"],
+  matcher: [
+    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+  ],
 }

@@ -1,7 +1,6 @@
-import connectToDatabase from '@/lib/db'
+import { createClient } from '@/utils/supabase/server'
 import { getUserProfileAndOrg } from './user-service'
 import { getDashboardStats } from './dashboard-service'
-import { Sale as SaleModel } from '@/lib/models'
 
 export interface ReportData {
   salesToday: number
@@ -17,31 +16,37 @@ export async function getReportData(): Promise<ReportData> {
   const { organization } = await getUserProfileAndOrg()
   if (!organization) throw new Error('Not authenticated')
 
-  await connectToDatabase()
-
+  const supabase = await createClient()
   const stats = await getDashboardStats()
-  
+
   const now = new Date()
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate())
   const weekStart = new Date(todayStart)
   weekStart.setDate(weekStart.getDate() - weekStart.getDay())
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
 
-  const sales = await SaleModel.find({ 
-    organizationId: organization.id,
-    createdAt: { $gte: monthStart } 
-  }).lean()
+  const { data: sales, error } = await supabase
+    .from('sales')
+    .select('total_amount, created_at')
+    .eq('organization_id', organization.id)
+    .gte('created_at', monthStart.toISOString())
+
+  if (error) {
+    console.error('Error loading sales report:', error)
+    throw new Error('Failed to load report data')
+  }
 
   let salesToday = 0
   let salesThisWeek = 0
   let salesThisMonth = 0
 
-  sales.forEach((sale: any) => {
-    const saleDate = new Date(sale.createdAt)
-    if (saleDate >= todayStart) salesToday += sale.total_amount
-    if (saleDate >= weekStart) salesThisWeek += sale.total_amount
-    if (saleDate >= monthStart) salesThisMonth += sale.total_amount
-  })
+  for (const sale of sales ?? []) {
+    const amount = Number(sale.total_amount)
+    const saleDate = new Date(sale.created_at)
+    if (saleDate >= todayStart) salesToday += amount
+    if (saleDate >= weekStart) salesThisWeek += amount
+    if (saleDate >= monthStart) salesThisMonth += amount
+  }
 
   return {
     salesToday,
