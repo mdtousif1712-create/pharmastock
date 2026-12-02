@@ -2,8 +2,22 @@
 
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
+import { headers } from 'next/headers'
 import { z } from 'zod'
 import { createClient } from '@/utils/supabase/server'
+
+async function getRequestOrigin() {
+  const headerList = await headers()
+  const originHeader = headerList.get('origin')
+  if (originHeader) return originHeader
+
+  const host = headerList.get('x-forwarded-host') || headerList.get('host')
+  const proto = headerList.get('x-forwarded-proto') || 'https'
+  if (host) return `${proto}://${host}`
+
+  if (process.env.VERCEL_URL) return `https://${process.env.VERCEL_URL}`
+  return 'http://localhost:3000'
+}
 
 const signupSchema = z.object({
   fullName: z.string().trim().min(2, 'Full name is required.'),
@@ -34,11 +48,13 @@ export async function signup(formData: FormData) {
 
   try {
     const supabase = await createClient()
+    const origin = await getRequestOrigin()
 
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
       options: {
+        emailRedirectTo: `${origin}/auth/callback`,
         data: {
           full_name: fullName,
           clinic_name: clinicName,

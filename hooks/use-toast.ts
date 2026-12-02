@@ -9,6 +9,8 @@ type ToasterToast = {
   description?: React.ReactNode
   action?: React.ReactElement
   variant?: "default" | "destructive"
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
 }
 
 let count = 0
@@ -138,7 +140,7 @@ function toast({ ...props }: Toast) {
       onOpenChange: (open: boolean) => {
         if (!open) dismiss()
       },
-    } as any,
+    },
   })
 
   return {
