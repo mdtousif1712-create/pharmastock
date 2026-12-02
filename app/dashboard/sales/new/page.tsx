@@ -5,7 +5,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent } from '@/components/ui/card'
 import { Search, Printer, ScanBarcode, Pill, Plus, Minus, Package, ShoppingBag, Banknote, CreditCard, QrCode, ChevronUp } from 'lucide-react'
-import { searchMedicines } from '@/app/actions/medicine'
+import { createClient } from '@/utils/supabase/client'
 import { createSale } from '@/app/actions/sales'
 import { useToast } from '@/hooks/use-toast'
 import { useRouter } from 'next/navigation'
@@ -39,18 +39,40 @@ export default function NewSalePage() {
   const router = useRouter()
 
   useEffect(() => {
+    let active = true
+
     async function search() {
-      if (searchTerm.length < 2) {
+      const cleanTerm = searchTerm.trim().replace(/[,%()]/g, '')
+      if (cleanTerm.length < 2) {
         setMedicines([])
         return
       }
 
-      const data = await searchMedicines(searchTerm)
-      setMedicines(data)
+      const supabase = createClient()
+      const { data } = await supabase
+        .from('medicines')
+        .select('id, name, quantity, selling_price')
+        .gt('quantity', 0)
+        .ilike('name', `%${cleanTerm}%`)
+        .limit(10)
+
+      if (active && data) {
+        setMedicines(
+          data.map((m) => ({
+            id: m.id,
+            name: m.name,
+            quantity: Number(m.quantity),
+            selling_price: Number(m.selling_price),
+          }))
+        )
+      }
     }
 
-    const timer = setTimeout(search, 300)
-    return () => clearTimeout(timer)
+    const timer = setTimeout(search, 150)
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
   }, [searchTerm])
 
   const addToCart = (med: MedicineOption) => {

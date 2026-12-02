@@ -82,17 +82,14 @@ export async function addMedicine(formData: FormData) {
 }
 
 export async function searchMedicines(term: string) {
-  const { user, organization } = await getUserProfileAndOrg()
-  if (!user || !organization) return []
-
   const cleanTerm = term.trim().replace(/[,%()]/g, '')
   if (!cleanTerm) return []
 
   const supabase = await createClient()
+  // RLS enforces organization ownership directly on the medicines table
   const { data, error } = await supabase
     .from('medicines')
     .select('id, name, quantity, selling_price')
-    .eq('organization_id', organization.id)
     .gt('quantity', 0)
     .ilike('name', `%${cleanTerm}%`)
     .limit(10)

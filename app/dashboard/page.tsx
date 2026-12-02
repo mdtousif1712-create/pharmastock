@@ -20,8 +20,10 @@ import {
 } from 'lucide-react'
 
 export default async function DashboardPage() {
-  const { user, profile, organization } = await getUserProfileAndOrg()
-  const stats = await getDashboardStats()
+  const [{ profile, organization }, stats] = await Promise.all([
+    getUserProfileAndOrg(),
+    getDashboardStats(),
+  ])
   
   const today = format(new Date(), 'EEEE, d MMM yyyy')
 

@@ -51,8 +51,8 @@ export default async function DashboardLayout({
                 3
               </span>
             </div>
-            <div className="w-8 h-8 rounded-full bg-slate-200 overflow-hidden border border-slate-200">
-              <img src={`https://api.dicebear.com/7.x/notionists/svg?seed=${profile.full_name}`} alt="Profile" className="w-full h-full object-cover" />
+            <div className="w-8 h-8 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-xs border border-primary/20">
+              {profile.full_name?.charAt(0).toUpperCase() || 'U'}
             </div>
           </div>
         </div>

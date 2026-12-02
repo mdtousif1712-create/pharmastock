@@ -13,13 +13,14 @@ export default async function MedicineDetailsPage({
   params: Promise<{ id: string }>
 }) {
   const { id } = await params
-  const medicine = await getMedicine(id)
+  const [medicine, stockHistory] = await Promise.all([
+    getMedicine(id),
+    getMedicineStockHistory(id),
+  ])
 
   if (!medicine) {
     notFound()
   }
-
-  const stockHistory = await getMedicineStockHistory(id)
 
   return (
     <div className="space-y-6">

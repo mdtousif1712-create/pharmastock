@@ -16,6 +16,21 @@ export async function updateSession(request: NextRequest) {
     return supabaseResponse
   }
 
+  const isDashboardRoute = request.nextUrl.pathname.startsWith('/dashboard')
+  const hasSupabaseCookie = request.cookies
+    .getAll()
+    .some((cookie) => cookie.name.startsWith('sb-'))
+
+  // Fast-path: no auth cookies on public routes, or unauthenticated dashboard access
+  if (!hasSupabaseCookie) {
+    if (isDashboardRoute) {
+      const url = request.nextUrl.clone()
+      url.pathname = '/login'
+      return NextResponse.redirect(url)
+    }
+    return supabaseResponse
+  }
+
   const realtime = getServerRealtimeOptions()
 
   const supabase = createServerClient(supabaseUrl, supabaseKey, {
@@ -38,11 +53,11 @@ export async function updateSession(request: NextRequest) {
     },
   })
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  // Local asymmetric JWT verification (cached JWKS) avoids a ~500ms Auth server round-trip per navigation
+  const { data } = await supabase.auth.getClaims()
+  const isAuthenticated = Boolean(data?.claims?.sub)
 
-  if (!user && request.nextUrl.pathname.startsWith('/dashboard')) {
+  if (!isAuthenticated && isDashboardRoute) {
     const url = request.nextUrl.clone()
     url.pathname = '/login'
     return NextResponse.redirect(url)

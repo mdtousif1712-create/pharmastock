@@ -1,35 +1,54 @@
+import { cache } from 'react'
 import { createClient } from '@/utils/supabase/server'
 
-export async function getUserProfileAndOrg() {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+interface ProfileWithOrgsRow {
+  id: string
+  full_name: string
+  email: string
+  organizations?:
+    | { id: string; name: string; owner_id: string }
+    | { id: string; name: string; owner_id: string }[]
+    | null
+}
 
-  if (!user) {
-    return { profile: null, organization: null, user: null }
+export const getUserProfileAndOrg = cache(async () => {
+  const supabase = await createClient()
+
+  // getClaims() verifies ES256/RS256 JWTs locally without a separate Auth API round-trip
+  const { data: claimsData } = await supabase.auth.getClaims()
+  let userId = claimsData?.claims?.sub as string | undefined
+  let userEmail = (claimsData?.claims?.email as string | undefined) ?? ''
+
+  if (!userId) {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser()
+    if (!user) {
+      return { profile: null, organization: null, user: null }
+    }
+    userId = user.id
+    userEmail = user.email ?? ''
   }
 
-  const [{ data: profile }, { data: organization }] = await Promise.all([
-    supabase
-      .from('profiles')
-      .select('id, full_name, email')
-      .eq('id', user.id)
-      .maybeSingle(),
-    supabase
-      .from('organizations')
-      .select('id, name, owner_id')
-      .eq('owner_id', user.id)
-      .maybeSingle(),
-  ])
+  const { data: profileRow } = await supabase
+    .from('profiles')
+    .select('id, full_name, email, organizations(id, name, owner_id)')
+    .eq('id', userId)
+    .maybeSingle()
+
+  const typedProfile = profileRow as ProfileWithOrgsRow | null
+  const rawOrgs = typedProfile?.organizations
+  const organization = Array.isArray(rawOrgs)
+    ? (rawOrgs[0] ?? null)
+    : (rawOrgs ?? null)
 
   return {
-    user: { id: user.id, email: user.email ?? '' },
-    profile: profile
+    user: { id: userId, email: userEmail },
+    profile: typedProfile
       ? {
-          id: profile.id,
-          full_name: profile.full_name,
-          email: profile.email,
+          id: typedProfile.id,
+          full_name: typedProfile.full_name,
+          email: typedProfile.email,
         }
       : null,
     organization: organization
@@ -40,4 +59,4 @@ export async function getUserProfileAndOrg() {
         }
       : null,
   }
-}
+})

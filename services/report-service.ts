@@ -17,7 +17,6 @@ export async function getReportData(): Promise<ReportData> {
   if (!organization) throw new Error('Not authenticated')
 
   const supabase = await createClient()
-  const stats = await getDashboardStats()
 
   const now = new Date()
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate())
@@ -25,11 +24,14 @@ export async function getReportData(): Promise<ReportData> {
   weekStart.setDate(weekStart.getDate() - weekStart.getDay())
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
 
-  const { data: sales, error } = await supabase
-    .from('sales')
-    .select('total_amount, created_at')
-    .eq('organization_id', organization.id)
-    .gte('created_at', monthStart.toISOString())
+  const [stats, { data: sales, error }] = await Promise.all([
+    getDashboardStats(),
+    supabase
+      .from('sales')
+      .select('total_amount, created_at')
+      .eq('organization_id', organization.id)
+      .gte('created_at', monthStart.toISOString()),
+  ])
 
   if (error) {
     console.error('Error loading sales report:', error)

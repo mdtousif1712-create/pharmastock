@@ -18,9 +18,7 @@ export async function getDashboardStats(): Promise<DashboardStats> {
   const supabase = await createClient()
   const { data, error } = await supabase
     .from('medicines')
-    .select(
-      'id, organization_id, name, generic_name, category, batch_number, expiry_date, quantity, purchase_price, selling_price, minimum_stock'
-    )
+    .select('id, expiry_date, quantity, purchase_price, minimum_stock')
     .eq('organization_id', organization.id)
 
   if (error || !data) {
@@ -32,7 +30,15 @@ export async function getDashboardStats(): Promise<DashboardStats> {
   let expiringSoonCount = 0
 
   for (const row of data) {
-    const med = mapMedicineRow(row)
+    const med = mapMedicineRow({
+      ...row,
+      organization_id: organization.id,
+      name: '',
+      generic_name: null,
+      category: null,
+      batch_number: '',
+      selling_price: 0,
+    })
     stockValue += med.quantity * med.purchase_price
     const status = getMedicineStatus(med)
     if (status === 'Low Stock' || status === 'Out of Stock') {
